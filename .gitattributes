@@ -1,0 +1,4 @@
+/deploy/challenge-assets/** -text
+# This attachment deliberately uses a media extension but contains text. Keep
+# its bytes identical on every platform because the catalog stores its digest.
+/deploy/challenge-assets/catalog/v1/012/voice-note.mp3 text eol=lf

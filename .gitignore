@@ -1,0 +1,79 @@
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+kubeconfig*
+*.kubeconfig
+.kube/
+tmp_probe_kubeconfig.yaml
+# JavaScript / Next.js
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+pnpm-debug.log*
+npm-debug.log*
+
+# Go
+bin/
+release/
+# Generated frontend assets bundled into the Go binary.
+apps/server/internal/webui/dist/*
+!apps/server/internal/webui/dist/.gitkeep
+.cache/
+apps/server/api
+apps/server/api.exe
+apps/server/.cache/
+apps/server/.gocache/
+apps/server/.go-cache/
+apps/server/.gomodcache/
+.gocache-review/
+.gocache-task/
+.gocache-audit/
+.gocache-rag/
+.gocache-*/
+.gocache/
+.corepack-review/
+.build-corepack/
+.build-gocache/
+.build-gomodcache/
+.build-pnpm-store/
+.build-node_modules/
+*.test
+*.out
+# Go test binaries accidentally emitted without the usual .test suffix.
+apps/server/internal/**/Test*
+
+# Tests
+.playwright-mcp/
+apps/e2e/test-results/
+apps/e2e/playwright-report/
+apps/e2e/blob-report/
+apps/e2e/.test-env.json
+
+# Local runtime data
+*.db
+*.db-shm
+*.db-wal
+data/
+bug/
+uploads/
+logs/
+*.log
+!deploy/challenge-assets/catalog/v1/005/access.log
+
+# Local dependency/cache and generated review artifacts
+.pnpm-store/
+.trae-html-share-packages/
+lure-engineering-review/
+# Isolated pressure-test accounts and raw output can contain credentials or
+# environment details. Keep them local even when the reusable script is tracked.
+scripts/pressure/load-test-users.json
+reports/load-test/

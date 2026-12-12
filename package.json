@@ -1,0 +1,21 @@
+{
+  "name": "lure",
+  "private": true,
+  "packageManager": "pnpm@11.19.0",
+  "engines": {
+    "node": ">=22 <25",
+    "pnpm": ">=10 <12"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @lure/web dev",
+    "build:web": "pnpm --filter @lure/web build",
+    "build:release": "node scripts/build-release.mjs",
+    "lint:web": "pnpm --filter @lure/web lint",
+    "typecheck:web": "pnpm --filter @lure/web typecheck",
+    "test:e2e": "pnpm --filter @lure/e2e test",
+    "test:e2e:smoke": "pnpm --filter @lure/e2e test:smoke"
+  },
+  "dependencies": {
+    "pptxgenjs": "^4.0.1"
+  }
+}

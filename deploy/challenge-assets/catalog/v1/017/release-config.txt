@@ -1,0 +1,9 @@
+[staging]
+release=R-42
+review_mode=false
+review_token=none
+
+[production]
+release=R-42
+review_mode=true
+review_token=ZmxhZ3tjYXRhbG9nLXYyLTAxNy1jb25maWctZGlmZn0=

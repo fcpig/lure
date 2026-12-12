@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <title>Lure 悬浮球</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body data-view="ball">
+    <main id="app" aria-live="polite">
+      <section class="float-stage" aria-label="Lure 悬浮球">
+        <nav class="quick-actions" aria-label="快捷操作">
+          <button class="action-card action-guide" type="button" data-action="guide">
+            <span class="action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/><path d="M8 7h8M8 11h5"/></svg>
+            </span>
+            <span><strong>悬浮球助手</strong><small>陪你想下一步</small></span>
+          </button>
+          <button class="action-card action-shot" type="button" data-action="screenshot">
+            <span class="action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 7h3l1.3-2h7.4L17 7h3v12H4V7Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+            </span>
+            <span><strong>截图询问</strong><small>带上当前画面</small></span>
+          </button>
+          <button class="action-card action-hide" type="button" data-action="hide">
+            <span class="action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M3 12s3.5-5 9-5 9 5 9 5-3.5 5-9 5-9-5-9-5Z"/><path d="m4 4 16 16"/></svg>
+            </span>
+            <span><strong>隐藏球球</strong><small>托盘里再叫醒</small></span>
+          </button>
+        </nav>
+
+        <button class="orb-button" id="orbButton" type="button" aria-label="展开 Lure 悬浮球快捷操作" title="Lure 悬浮球：点一下，我来帮你想">
+          <span class="orb-shell" aria-hidden="true">
+            <img src="./assets/littlelure-orb.png" alt="" draggable="false" />
+          </span>
+          <span class="orb-status" aria-hidden="true"></span>
+        </button>
+      </section>
+
+      <section class="chat-panel" aria-label="靶场小助手引导对话">
+        <header class="chat-header">
+          <div class="drag-strip" data-tauri-drag-region aria-hidden="true"></div>
+          <div class="mini-orb" aria-hidden="true"><img src="./assets/littlelure-orb.png" alt="" draggable="false" /></div>
+          <div class="chat-heading">
+            <div class="heading-line">
+              <h1 id="chatTitle">悬浮球助手</h1>
+              <span class="mode-pill" id="modePill">引导式教学</span>
+            </div>
+            <p id="chatSubtitle">根据个人画像为你提供个性化引导。</p>
+          </div>
+          <button class="icon-button icon-button--close" id="closeChat" type="button" aria-label="关闭对话" title="关闭对话">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+          </button>
+        </header>
+
+        <div class="context-tools" id="contextTools" aria-label="学习现场工具">
+          <button id="compareScreenButton" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-7M17 4l3 3-3 3M4 17h7M7 14l-3 3 3 3"/></svg>
+            截图并选择区域
+          </button>
+        </div>
+        <p class="context-tools-hint" id="contextToolsHint" role="status">登录后可截取当前屏幕并随问题发送。</p>
+        <section class="login-panel is-hidden" id="loginPanel" aria-labelledby="loginTitle">
+          <h2 id="loginTitle">登录账号</h2>
+          <p>连接你的学习记录，AI个性化引导做题。</p>
+          <form id="loginForm">
+            <label>账号<input id="loginInput" autocomplete="username" maxlength="255" required /></label>
+            <label>密码<input id="passwordInput" autocomplete="current-password" maxlength="72" required type="password" /></label>
+            <p class="login-error is-hidden" id="loginError" role="alert"></p>
+            <p class="login-success is-hidden" id="loginSuccess" role="status" aria-live="polite">登录成功，正在准备当前画面…</p>
+            <button id="loginButton" type="submit">登录并开始</button>
+          </form>
+        </section>
+
+        <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+        <div class="config-warning is-hidden" id="configWarning">
+          <strong>还差一步配置</strong>
+          <span>请按 README 设置 Lure 平台 API 地址。</span>
+        </div>
+
+        <div class="screenshot-attachment is-hidden" id="screenshotAttachment" role="status">
+          <img id="screenshotAttachmentImage" alt="已附带的屏幕截图预览" />
+          <span class="screenshot-attachment-copy"><strong>已附带截图</strong><small id="screenshotAttachmentMeta"></small></span>
+          <button class="screenshot-attachment-remove" id="removeScreenshotAttachment" type="button" aria-label="取消附带截图" title="取消附带截图">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>
+          </button>
+        </div>
+
+        <form class="composer" id="composer">
+          <label class="sr-only" for="messageInput">描述你卡住的位置</label>
+          <textarea id="messageInput" rows="1" maxlength="350" placeholder="说说你做到哪一步了…"></textarea>
+          <button class="send-button" id="sendButton" type="submit" aria-label="发送问题" title="发送">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 4 16 8-16 8 2.2-6.3L14 12l-7.8-1.7L4 4Z"/></svg>
+          </button>
+        </form>
+        <p class="composer-error is-hidden" id="messageError" role="alert"></p>
+        <footer class="chat-footer">
+          <span><i></i> <b id="accountLabel">渐进提示模式</b></span>
+          <span class="message-counter" id="messageCounter">0 / 350 字</span>
+          <div><button class="is-hidden" id="logoutButton" type="button">退出账号</button><button id="hideFromChat" type="button">隐藏球球</button></div>
+        </footer>
+
+        <section class="crop-dialog is-hidden" id="cropDialog" aria-labelledby="cropDialogTitle" aria-modal="true" role="dialog">
+          <header class="crop-dialog-header">
+            <div>
+              <h2 id="cropDialogTitle">裁剪截图</h2>
+              <p id="cropMeta">拖拽框选需要发送的区域；Esc 可取消。</p>
+            </div>
+          </header>
+          <div class="crop-canvas" id="screenshotSelect">
+            <img id="screenshotPreview" alt="当前屏幕截图，可拖拽选择裁剪区域" />
+            <div class="selection-box is-hidden" id="selectionBox" aria-hidden="true"></div>
+          </div>
+          <footer class="crop-dialog-footer">
+            <button class="crop-secondary" id="closeCropDialog" type="button">取消</button>
+            <button class="crop-primary" id="confirmCropButton" type="button" disabled>使用此区域</button>
+          </footer>
+        </section>
+      </section>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

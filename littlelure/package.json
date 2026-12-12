@@ -1,0 +1,17 @@
+{
+  "name": "littlelure",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lure 的轻量 Windows 桌面悬浮教学助手",
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "dev": "node ./node_modules/@tauri-apps/cli/tauri.js dev",
+    "build": "node ./node_modules/@tauri-apps/cli/tauri.js build",
+    "check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.4"
+  }
+}

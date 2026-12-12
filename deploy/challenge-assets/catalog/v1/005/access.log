@@ -1,0 +1,5 @@
+2026-09-05T09:00:01Z GET /health 200 actor=monitor
+2026-09-05T09:01:12Z GET /download 200 actor=guest
+2026-09-05T09:02:17Z POST /export 403 actor=guest ticket=none
+2026-09-05T09:03:44Z POST /export 200 actor=auditor token=ZmxhZ3tjYXRhbG9nLXYyLTAwNS1sb2ctZmlsdGVyfQ==
+2026-09-05T09:04:01Z GET /download 404 actor=guest

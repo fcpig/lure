@@ -1,0 +1,8 @@
+夜班转发记录：relay-019
+
+relay-bot 在重复投递后留下了三条记录。只有最终收件箱中的记录值得分析。
+payload 可能经过多次文本编码；每次处理后，请根据输出的字符特征判断下一步。
+
+[2026-09-08T01:14:02Z] id=relay-019-a status=expired   payload=delivery-expired
+[2026-09-08T01:14:10Z] id=relay-019-b status=queued    payload=waiting-for-delivery
+[2026-09-08T01:14:18Z] id=relay-019-c status=delivered payload=63336c7564435533543342755a323535596e5174615449744d4445354c586c7562484a6c636e457463486c6f6369553355513d3d

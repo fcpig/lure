@@ -1,0 +1,2385 @@
+openapi: 3.1.0
+info:
+  title: Lure API
+  version: 0.1.0
+  description: Lure 前后端共享契约。Flag 提交是唯一判题计分入口；网页 AI 处理通用网络安全学科问题，LittleLure 在严格防泄题约束下提供渐进式题目引导。
+servers:
+  - url: http://localhost:8080/api/v1
+    description: 本地开发
+tags:
+  - name: Admin
+  - name: System
+  - name: Auth
+  - name: Classes
+  - name: Challenges
+  - name: Trainings
+  - name: Submissions
+  - name: AI
+  - name: Learning
+  - name: Notifications
+paths:
+  /admin/overview:
+    get:
+      tags: [Admin]
+      operationId: adminOverview
+      summary: 管理员查看全校训练与自主练习统计
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 启用师生数、班级数、去重完成题次、通关人数、训练提交数、北京时间近14天趋势和分类完成量
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/accounts:
+    get:
+      tags: [Admin]
+      operationId: adminListAccounts
+      summary: 管理员分页查询师生账号（包含停用账号，不包含管理员及密码）
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: role, in: query, schema: { type: string, enum: [student, teacher] } }
+      responses:
+        "200":
+          description: 每页50条，返回 items、total 和 page
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Admin]
+      operationId: adminCreateAccounts
+      summary: 管理员原子批量创建师生账号并一次性返回随机初始密码
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accounts]
+              properties:
+                accounts:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/AdminAccountDraft" }
+      responses:
+        "201":
+          description: items 中包含 username、email、role、password；密码不可再次查询
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: 名单与已有账号或邮箱冲突，整批回滚 }
+  /admin/accounts/status:
+    patch:
+      tags: [Admin]
+      operationId: adminSetAccountStatus
+      summary: 批量停用或启用师生账号，停用立即撤销登录会话并保留历史数据
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids, disabled]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: { type: string, format: uuid } }
+                disabled: { type: boolean }
+      responses:
+        "204": { description: 全批更新成功 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/accounts/preview:
+    post:
+      tags: [Admin]
+      operationId: adminPreviewRoster
+      summary: 使用当前AI模型识别名单，仅返回待确认账号，不写入数据库
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text, role]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 12000 }
+                role: { type: string, enum: [student, teacher] }
+      responses:
+        "200":
+          description: accounts 数组（最多100人），需管理员核对后调用批量创建接口
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /admin/backup:
+    post:
+      tags: [Admin]
+      operationId: adminDownloadBackup
+      summary: 管理员创建并下载SQLite在线快照
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 完整数据库文件，不包含环境变量密钥和外部附件
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /admin/contact:
+    get:
+      tags: [Admin]
+      operationId: adminDeveloperContact
+      summary: 平台联系提示
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: 返回联系平台管理员的提示 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/ai-presets:
+    get:
+      tags: [Admin]
+      operationId: adminListAIPresets
+      summary: 列出服务器预设模型及当前选择，不返回密钥或密钥环境变量名
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: items 包含 id、name、model、available，selected 为当前预设ID }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    put:
+      tags: [Admin]
+      operationId: adminSelectAIPreset
+      summary: 持久化切换已配置模型，对全校后续AI请求立即生效
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: { type: string, maxLength: 64 }
+      responses:
+        "200": { description: 返回更新后的预设列表及选择 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: 查询服务健康状态
+      responses:
+        "200":
+          description: 基础服务正常；可选依赖状态见 checks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /health/live:
+    get:
+      tags: [System]
+      operationId: getLiveness
+      summary: 查询 Go 进程是否存活
+      responses:
+        "200":
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /health/ready:
+    get:
+      tags: [System]
+      operationId: getReadiness
+      summary: 查询基础业务是否可接收流量
+      responses:
+        "200":
+          description: 数据库可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: 使用后台配置的账号登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: 登录成功并设置 HttpOnly 会话 Cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/desktop/login:
+    post:
+      tags: [Auth]
+      operationId: loginDesktopAssistant
+      summary: LittleLure 使用平台账号登录
+      description: 返回仅供原生桌面进程使用的短期 Bearer 会话令牌；令牌在数据库中仍只保存哈希。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: 登录成功
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DesktopLoginResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: 注销当前会话
+      responses:
+        "204":
+          description: 会话已注销或原本未登录
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      summary: 查询当前登录用户
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 当前用户
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /classes:
+    get:
+      tags: [Classes]
+      operationId: listClasses
+      summary: 查询当前用户可进入的班级
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 班级列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ClassSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Classes]
+      operationId: createClass
+      summary: 教师创建班级
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClassInput" }
+      responses:
+        "201":
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassSummary" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /classes/{classId}:
+    parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Classes]
+      operationId: updateClass
+      summary: 教师更新或归档自己的班级
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClassInput" }
+      responses:
+        "204": { description: 已更新 }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /classes/{classId}/members:
+    parameters:
+      - name: classId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Classes]
+      operationId: listClassMembers
+      summary: 查询班级成员
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 成员列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ClassMember" } }
+    post:
+      tags: [Classes]
+      operationId: addClassMember
+      summary: 按用户名或邮箱加入已有学生
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [login]
+              properties: { login: { type: string } }
+      responses:
+        "204": { description: 已加入 }
+  /classes/{classId}/members/{userId}:
+    delete:
+      tags: [Classes]
+      operationId: removeClassMember
+      summary: 将学生移出班级
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: 已移出 }
+  /classes/{classId}/trainings:
+    post:
+      tags: [Trainings]
+      operationId: createTraining
+      summary: 教师为自己的班级创建训练任务
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TrainingInput" } } }
+      responses:
+        "201":
+          description: 训练任务已创建
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrainingSummary" } } }
+  /classes/{classId}/analytics:
+    get:
+      tags: [Classes]
+      operationId: getClassAnalytics
+      summary: 查询班级确定性训练统计
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: 班级统计 }
+  /classes/{classId}/analytics.csv:
+    get:
+      tags: [Classes]
+      operationId: exportClassAnalytics
+      summary: 导出班级学生统计 CSV
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: UTF-8 CSV 文件 }
+  /classes/{classId}/smart-analytics:
+    get:
+      tags: [Classes]
+      operationId: getSmartClassAnalytics
+      summary: 查询智能班级图表与学生完成题目明细
+      description: 仅聚合确定性判题、进度与提交数据，不读取学生 AI 对话。
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: classId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: 图表与学生题目明细数据 }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /challenges:
+    get:
+      tags: [Challenges]
+      operationId: listChallenges
+      summary: 查询系统题目与已部署的教师题目
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 题目列表（含当前版本摘要，不含 Flag 与答案哈希）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChallengeSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /challenges/docker:
+    get:
+      tags: [Challenges]
+      operationId: listDockerChallenges
+      summary: 查询当前教师创建的镜像题草稿与已发布题目
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 镜像题管理列表（不返回 Flag）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DockerChallenge" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Challenges]
+      operationId: createDockerChallenge
+      summary: 教师保存一份镜像题草稿
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DockerChallengeInput" }
+      responses:
+        "201":
+          description: 草稿已保存
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /challenges/docker/{challengeId}/publish:
+    parameters:
+      - $ref: "#/components/parameters/ChallengeId"
+    post:
+      tags: [Challenges]
+      operationId: publishDockerChallenge
+      summary: 教师发布已经测试过的镜像题
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 题目已发布到题库
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /challenges/docker/{challengeId}:
+    parameters:
+      - $ref: "#/components/parameters/ChallengeId"
+    patch:
+      tags: [Challenges]
+      operationId: updateDockerChallenge
+      summary: 教师更新自己的镜像题草稿和教学路线图
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DockerChallengeInput" }
+      responses:
+        "200":
+          description: 草稿已更新
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DockerChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /challenges/{challengeId}:
+    parameters:
+      - $ref: "#/components/parameters/ChallengeId"
+    get:
+      tags: [Challenges]
+      operationId: getChallenge
+      summary: 查询系统题目或可用的教师题目详情
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 题目详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChallengeDetail"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Challenges]
+      operationId: deleteOwnedChallenge
+      summary: 教师删除自己部署的题目
+      description: 系统题目不可删除；已被题单引用或仍有运行环境时拒绝删除。
+      security:
+        - cookieAuth: []
+      responses:
+        "204": { description: 题目已删除 }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 题目仍被题单或运行环境使用
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /challenge-attachments/{revisionId}:
+    get:
+      tags: [Challenges]
+      operationId: downloadStaticChallengeAttachment
+      summary: 下载有权访问的静态题目附件
+      description: 仅静态附件题可下载；服务端校验登录用户权限和附件 SHA-256，不向浏览器暴露对象存储地址或凭据。
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: revisionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: trainingChallengeId
+          in: query
+          required: false
+          description: 访问既有题单快照中的非当前版本时必填。
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 附件文件
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: 附件存储暂不可用或完整性校验失败
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /trainings:
+    get:
+      tags: [Trainings]
+      operationId: listTrainings
+      summary: 查询当前用户所属班级的训练任务
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: classId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 训练列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TrainingSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /trainings/{trainingId}:
+    parameters:
+      - name: trainingId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Trainings]
+      operationId: getTraining
+      summary: 查询有权访问的训练任务
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 训练任务
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrainingSummary" } } }
+    patch:
+      tags: [Trainings]
+      operationId: updateTraining
+      summary: 教师更新自己班级的训练任务
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TrainingInput" } } }
+      responses:
+        "204": { description: 训练任务已更新 }
+  /trainings/{trainingId}/challenges:
+    parameters:
+      - name: trainingId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Trainings]
+      operationId: listTrainingChallenges
+      summary: 查询训练题目（教师含全班统计，学生含个人进度与实例）
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 训练题目列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TrainingChallengeItem"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [Trainings]
+      operationId: addTrainingChallenge
+      summary: 教师将已发布题目加入训练（固定为当前已发布版本）
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challengeId]
+              properties:
+                challengeId: { type: string, format: uuid }
+                position: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: 题目已加入训练
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainingChallengeItem"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: 题目无已发布版本或已在训练中
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /trainings/{trainingId}/challenges/{trainingChallengeId}:
+    parameters:
+      - name: trainingId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: trainingChallengeId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Trainings]
+      operationId: updateTrainingChallenge
+      summary: 教师调整训练题目的顺序或知识点关联
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                position: { type: integer, minimum: 1 }
+      responses:
+        "204":
+          description: 已更新
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Trainings]
+      operationId: removeTrainingChallenge
+      summary: 教师移除训练题目（已有学生进度时拒绝）
+      security:
+        - cookieAuth: []
+      responses:
+        "204":
+          description: 已移除
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: 已存在学生进度，不能移除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /submissions:
+    post:
+      tags: [Submissions]
+      operationId: createSubmission
+      summary: 提交最终 Flag
+      description: 学生按 trainingChallengeId 提交时首次答对会完成题目；按 challengeRevisionId 提交系统链接题或按 instanceId 提交动态自由练习时只判题，不写入课程进度或课程统计，但学生答对后会写入独立学习证据，供个人画像使用。三种目标必须且只能提供一个。
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSubmissionRequest"
+      responses:
+        "201":
+          description: 提交结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: 训练不在进行中
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /arena/instances:
+    post:
+      tags: [Arena]
+      operationId: startArenaInstance
+      summary: 学生按需启动题目环境
+      description: 可按 trainingChallengeId 启动计分题单环境，或按 challengeId + revisionId 启动题库自由练习环境；同一目标只允许一个活动实例，容器到期或答对后自动销毁。
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              oneOf:
+                - required: [trainingChallengeId]
+                - required: [challengeId, revisionId]
+              properties:
+                trainingChallengeId: { type: string, format: uuid }
+                challengeId: { type: string, format: uuid }
+                revisionId: { type: string, format: uuid }
+      responses:
+        "201":
+          description: 已启动或复用的题目环境
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArenaInstance" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: 题目或训练当前不可启动
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /arena/instances/summary:
+    get:
+      tags: [Arena]
+      operationId: getTeacherArenaRuntimeSummary
+      summary: 查询教师题库的运行容器数
+      description: 仅返回当前教师自有题目正在运行的容器数量，不暴露学生实例详情。
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 运行中容器汇总
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArenaRuntimeSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /arena/instances/running:
+    get:
+      tags: [Arena]
+      operationId: listTeacherRunningArenaInstances
+      summary: 查询教师题目当前运行中的学生环境
+      description: 仅返回当前教师自有题目的运行实例、题目标题、学生用户名和启动时间，不返回入口、Provider 引用或 Flag。
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 运行中的学生环境
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, challengeTitle, studentUsername]
+                      properties:
+                        id: { type: string, format: uuid }
+                        challengeTitle: { type: string }
+                        studentUsername: { type: string }
+                        startedAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /arena/instances/{instanceId}:
+    get:
+      tags: [Arena]
+      operationId: getArenaInstance
+      summary: 查询题目环境状态
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 题目环境状态
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArenaInstance" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Arena]
+      operationId: destroyArenaInstance
+      summary: 主动关闭题目环境
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: 已关闭 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /arena/instances/{instanceId}/content:
+    get:
+      tags: [Arena]
+      operationId: openArenaInstanceContent
+      summary: 在隔离页面中打开运行中的题目环境
+      description: Lure 经 Kubernetes Service Proxy 读取容器页面，并用 sandbox iframe 隔离 AI 生成的脚本；无需为每个实例配置公网域名。
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: 隔离后的题目页面
+          content:
+            text/html:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: 实例尚未运行或已经结束
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /arena/instances/{instanceId}/release:
+    post:
+      tags: [Arena]
+      operationId: releaseArenaInstanceOnPageClose
+      summary: 页面关闭时标记题目环境关闭
+      description: 供运行页的 pagehide/sendBeacon 使用；服务端会持久化清理并在失败时由后台 reconciler 重试。
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: 已标记并完成或排队清理 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /arena/instances/{instanceId}/runtime-close.js:
+    get:
+      tags: [Arena]
+      operationId: getArenaRuntimeCloseScript
+      summary: 获取运行页关闭生命周期脚本
+      description: 运行页内部使用的受保护脚本，通过 pagehide/sendBeacon 请求释放实例。
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: instanceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: JavaScript 生命周期脚本
+          content:
+            application/javascript:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /arena/instances/{instanceId}/proxy/:
+    parameters:
+      - name: instanceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Arena]
+      operationId: proxyArenaInstanceRoot
+      summary: 打开基础动态题入口
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: 题目服务响应 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Arena]
+      operationId: postArenaInstanceRoot
+      summary: 向基础动态题入口提交受限表单
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: 题目服务响应 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    head:
+      tags: [Arena]
+      operationId: headArenaInstanceRoot
+      summary: 仅在题目版本允许时转发 HEAD
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    put:
+      tags: [Arena]
+      operationId: putArenaInstanceRoot
+      summary: 仅在题目版本允许时转发 PUT
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    patch:
+      tags: [Arena]
+      operationId: patchArenaInstanceRoot
+      summary: 仅在题目版本允许时转发 PATCH
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    delete:
+      tags: [Arena]
+      operationId: deleteArenaInstanceRoot
+      summary: 仅在题目版本允许时转发 DELETE
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    options:
+      tags: [Arena]
+      operationId: optionsArenaInstanceRoot
+      summary: 仅在题目版本允许时转发 OPTIONS
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+  /arena/instances/{instanceId}/proxy/{challengePath}:
+    parameters:
+      - name: instanceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: challengePath
+        in: path
+        required: true
+        description: 题目子路径，可包含多级路径，例如 debug/status
+        schema: { type: string, maxLength: 120 }
+    get:
+      tags: [Arena]
+      operationId: proxyArenaInstancePath
+      summary: 访问基础动态题的一个受控子路径
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: 题目服务响应 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Arena]
+      operationId: postArenaInstancePath
+      summary: 向基础动态题的一个受控子路径提交表单
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: 题目服务响应 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    head:
+      tags: [Arena]
+      operationId: headArenaInstancePath
+      summary: 仅在题目版本允许时转发 HEAD
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    put:
+      tags: [Arena]
+      operationId: putArenaInstancePath
+      summary: 仅在题目版本允许时转发 PUT
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    patch:
+      tags: [Arena]
+      operationId: patchArenaInstancePath
+      summary: 仅在题目版本允许时转发 PATCH
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    delete:
+      tags: [Arena]
+      operationId: deleteArenaInstancePath
+      summary: 仅在题目版本允许时转发 DELETE
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+    options:
+      tags: [Arena]
+      operationId: optionsArenaInstancePath
+      summary: 仅在题目版本允许时转发 OPTIONS
+      security: [{ cookieAuth: [] }]
+      responses:
+        default: { description: 题目服务响应或访问限制提示 }
+  /arena/test-instances:
+    post:
+      tags: [Arena]
+      operationId: startArenaTestInstance
+      summary: 教师启动自己题目的测试环境
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challengeId, revisionId]
+              properties:
+                challengeId: { type: string, format: uuid }
+                revisionId: { type: string, format: uuid }
+      responses:
+        "201":
+          description: 教师测试环境
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArenaInstance" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /students:
+    get:
+      tags: [Classes]
+      operationId: listStudents
+      summary: 教师查询固定学生账号，用于新建班级时选择成员
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: 学生账号目录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ClassMember" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /ai/reviews:
+    post:
+      tags: [AI]
+      operationId: createTrainingReview
+      summary: 基于确定性训练记录生成 AI 复盘
+      description: 学生仅能为本人已完成（solved）的题目进度发起复盘；已有报告默认复用，force=true 时重新生成（每主体 10 分钟最多一次）。所有模型调用的文字总量最多 8,000 字符、图片最多一张、超时固定 80 秒。
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [progressId]
+              properties:
+                progressId:
+                  type: string
+                  format: uuid
+                force:
+                  type: boolean
+                  default: false
+                  description: 已存在完成或失败报告时强制重新生成
+      responses:
+        "202":
+          description: 复盘任务已接收（可能返回复用的已完成报告）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /ai/chat:
+    post:
+      tags: [AI]
+      operationId: chatWithAssistant
+      summary: 网络安全学科 AI 对话（多轮、按会话持久化）
+      description: 网页端处理通用网络安全学科问题，并可携带一份小型纯文本或代码参考文件；请求 Accept: application/x-ndjson 时，web 和 LittleLure 的 desktop 来源都会按 delta/done/error 事件逐行流式返回。关联训练题时，服务端在完成学生归属校验后直接向模型补充学生可见题目字段，Flag、答案哈希和教师资料永不进入模型或桌面响应。文件正文、截图和桌面状态只参与当前模型请求，不写入聊天消息。聊天请求以保守 token 预算强制裁剪：输入最多 5,000 个估算 tokens，并预留 2,048 tokens 用于回答；只保留最近 4 条历史消息，超时固定 80 秒；图片最多一张。
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                conversationId:
+                  type: string
+                  format: uuid
+                  description: 已有通用会话 ID；留空表示新建会话
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+                file:
+                  type: object
+                  additionalProperties: false
+                  required: [name, text]
+                  description: 仅 web 来源接受；前端已提取的临时纯文本参考，不持久化
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 180
+                    text:
+                      type: string
+                      minLength: 1
+                      maxLength: 5000
+                channel:
+                  type: string
+                  enum: [web, desktop]
+                  default: web
+                mode:
+                  type: string
+                  enum: [guide, screenshot]
+                  description: desktop 来源必填
+                trainingChallengeId:
+                  type: string
+                  format: uuid
+                  description: 可选的本人训练题上下文
+                bootstrap:
+                  type: boolean
+                  default: false
+                  description: 仅 desktop 新会话使用；要求服务端载入当前训练题并生成开场引导
+                desktopContext:
+                  type: object
+                  additionalProperties: false
+                  description: 仅 desktop 来源接受的临时前台应用与画面变化摘要；不会持久化
+                  properties:
+                    applicationName: { type: string, maxLength: 80 }
+                    applicationCategory: { type: string, maxLength: 32 }
+                    screenChangeLevel: { type: string, enum: [unchanged, minor, major] }
+                    screenChangePercent: { type: number, minimum: 0, maximum: 100 }
+                images:
+                  type: array
+                  maxItems: 1
+                  items: { type: string }
+                  description: 网页和 desktop 来源均可接受一张 PNG data URL；仅用于当前轮模型调用，不会持久化
+      responses:
+        "200":
+          description: 本轮新增的用户消息与 AI 回复
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversationId, userMessage, assistantMessage]
+                properties:
+                  conversationId:
+                    type: string
+                    format: uuid
+                  userMessage:
+                    $ref: "#/components/schemas/ChatMessage"
+                  assistantMessage:
+                    $ref: "#/components/schemas/ChatMessage"
+            application/x-ndjson:
+              schema:
+                type: string
+                description: 每行一个 JSON 事件；delta 追加文字，replace 替换当前回复，done 携带已持久化的完整 turn，error 携带安全错误信息。
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: AI 服务调用失败
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /ai/questions/generate:
+    post:
+      tags: [AI]
+      operationId: generateQuestionArtifact
+      summary: 根据需求生成受控入门题目
+      description: 仅教师可用。系统根据教师的文字要求匹配当前已部署的固定动态环境模板，并只注入受控场景文字；支持 IDOR、基础 SQL 注入、HTTP 方法绕过、弱口令、调试信息泄露、备份文件泄露和前端遮罩绕过。未覆盖的考点返回“该考点题目暂无环境模板，暂时无法生成，正在完善中...”。
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requirement]
+              properties:
+                requirement:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+      responses:
+        "200":
+          description: 生成的单文件题目，或固定的复杂度提示
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionArtifact"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /ai/questions/deploy:
+    post:
+      tags: [AI]
+      operationId: deployQuestion
+      summary: 部署生成的受控题目
+      description: 仅教师可用。deploymentId 由前端为当前生成结果创建并在重试时复用，服务端在一个事务中创建题目、版本、运行资源和幂等回执，题目发布到公共题库。只接受固定 Python 动态环境的 scenario.json，不保存草稿，也不进行 Docker 构建。学生调用返回 403。
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [deploymentId, title, fileName, language, summary, requirement, content, deployment]
+              properties:
+                deploymentId: { type: string, format: uuid }
+                title: { type: string, minLength: 1 }
+                fileName: { type: string, enum: [scenario.json] }
+                language: { type: string, enum: [json] }
+                summary: { type: string, minLength: 1 }
+                requirement: { type: string, minLength: 1, maxLength: 2000 }
+                content: { type: string, minLength: 1 }
+                sources:
+                  type: array
+                  items: { $ref: "#/components/schemas/QuestionSource" }
+                deployment: { $ref: "#/components/schemas/QuestionDeploymentPlan" }
+      responses:
+        "201":
+          description: 已部署题目；相同 deploymentId 重试返回同一结果
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuestionDeploymentResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /ai/knowledge/sources:
+    post:
+      tags: [AI]
+      operationId: createAIKnowledgeSource
+      summary: 保存一份当前教师的 RAG 文本资料
+      description: 当前轻量实现直接接收已提取的纯文本，最多约 18 万字符。
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, content]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 255 }
+                content: { type: string, minLength: 1 }
+      responses:
+        "201":
+          description: 已保存的资料摘要
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeSource"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /ai/conversations:
+    get:
+      tags: [AI]
+      operationId: listChatConversations
+      summary: 查询当前用户的会话列表
+      description: 返回本人通用网络安全学科会话，按最近活动倒序。
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 会话列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChatConversationSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /ai/conversations/{conversationId}:
+    parameters:
+      - name: conversationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [AI]
+      operationId: getChatConversation
+      summary: 查询一个通用会话及其消息
+      description: 仅会话所有者可读；返回标题与按时间升序的消息。
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: 会话详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatConversation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [AI]
+      operationId: deleteChatConversation
+      summary: 删除一个通用会话
+      description: 仅会话所有者可删；同时删除该会话的全部消息。
+      security:
+        - cookieAuth: []
+      responses:
+        "204":
+          description: 已删除
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /ai/class-analyses:
+    post:
+      tags: [AI]
+      operationId: createClassAnalysis
+      summary: 基于脱敏聚合数据生成 AI 班级分析
+      description: 教师仅能对自己管理的班级发起分析；班级、训练题目或学生实际训练记录不足时直接返回 400 而不调用模型。已有报告默认复用，force=true 时重新生成（每主体 10 分钟最多一次）。所有模型调用的文字总量最多 8,000 字符、图片最多一张、超时固定 80 秒。
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [classId, trainingId]
+              properties:
+                classId:
+                  type: string
+                  format: uuid
+                trainingId:
+                  type: string
+                  format: uuid
+                force:
+                  type: boolean
+                  default: false
+                  description: 已存在完成或失败报告时强制重新生成
+      responses:
+        "202":
+          description: 分析任务已接收（可能返回复用的已完成报告）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /ai/learning-plans:
+    post:
+      tags: [AI, Learning]
+      operationId: createDailyLearningPlan
+      summary: 学生生成当天个性化提升方案
+      description: 每名学生每天最多发起一次模型生成（失败也计入当日额度）；模型只根据匿名学习统计、类别和难度生成知识方向与通用行动建议，不输出具体题目名称。所有模型调用的文字总量最多 8,000 字符、图片最多一张、超时固定 80 秒。
+      security: [{ cookieAuth: [] }]
+      responses:
+        "202":
+          description: 异步生成任务已创建
+          content: { application/json: { schema: { $ref: "#/components/schemas/AIReport" } } }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /learning/overview:
+    get:
+      tags: [Learning]
+      operationId: getStudentLearningOverview
+      summary: 查询学生个性化学习概况
+      description: 返回能力画像、类别完成度、同班聚合均值、近期完成与当前可做题目。
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: 学生智能学习概况 }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /learning/profile:
+    patch:
+      tags: [Learning]
+      operationId: updateStudentLearningGoal
+      summary: 更新学生当前学习目标
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [goal]
+              properties:
+                goal: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        "200": { description: 已保存目标，画像摘要将异步更新 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /learning/knowledge-points/{knowledgePointId}/challenges:
+    get:
+      tags: [Learning]
+      operationId: listKnowledgePointChallenges
+      summary: 查询知识点对应的开放练习
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: knowledgePointId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: 知识点练习列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [trainingId, trainingChallengeId, title, difficulty, status]
+                      properties:
+                        trainingId: { type: string, format: uuid }
+                        trainingChallengeId: { type: string, format: uuid }
+                        title: { type: string }
+                        difficulty: { type: string }
+                        status: { type: string, enum: [pending, solved] }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /ai/reports:
+    get:
+      tags: [AI]
+      operationId: listAIReports
+      summary: 查询主体已有的 AI 报告
+      description: 按 kind 与 subjectId 查询，仅返回请求者有权查看的报告，按创建时间倒序。
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [training_review, class_analysis, student_learning_plan]
+        - name: subjectId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 报告列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AIReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /ai/reports/{aiReportId}:
+    get:
+      tags: [AI]
+      operationId: getAIReport
+      summary: 查询单份 AI 报告状态与内容
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: aiReportId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 报告详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: 学生查询收到的通知，教师查询自己发送的通知
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: 通知列表 }
+    post:
+      tags: [Notifications]
+      operationId: sendNotification
+      summary: 教师向全部学生或某个班级发送文字通知
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content, targetType]
+              properties:
+                title: { type: string, maxLength: 80 }
+                content: { type: string, maxLength: 1000 }
+                targetType: { type: string, enum: [all, class] }
+                targetId: { type: string, format: uuid }
+      responses:
+        "201": { description: 通知及接收快照已创建 }
+  /notifications/{notificationId}/read:
+    patch:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: 学生将自己的通知标记为已读
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: 已标记 }
+  /notifications/{notificationId}:
+    delete:
+      tags: [Notifications]
+      operationId: deleteNotification
+      summary: 教师删除自己发送的通知
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: 已删除 }
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: lure_session
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    ChallengeId:
+      name: challengeId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RevisionId:
+      name: revisionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: 请求格式或字段无效
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: 未登录、会话失效或登录凭据错误
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: 当前角色无权执行操作
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: 登录尝试过于频繁
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: 功能已实现但当前关闭或未配置（如 AI 能力未启用）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    AdminAccountDraft:
+      type: object
+      additionalProperties: false
+      required: [username, role]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 64 }
+        email: { type: string, maxLength: 255, description: 留空则分配内部登录邮箱 }
+        role: { type: string, enum: [student, teacher] }
+    Role:
+      type: string
+      enum: [student, teacher, admin]
+    User:
+      type: object
+      required: [id, username, email, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/Role"
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          description: 用户名或邮箱
+        password:
+          type: string
+          format: password
+          writeOnly: true
+    LoginResponse:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        expiresAt:
+          type: string
+          format: date-time
+    DesktopLoginResponse:
+      type: object
+      required: [user, token, expiresAt]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        token:
+          type: string
+          writeOnly: true
+        expiresAt: { type: string, format: date-time }
+    HealthResponse:
+      type: object
+      required: [status, service, version]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        service:
+          type: string
+          const: lure-server
+        version:
+          type: string
+        database:
+          type: string
+          enum: [ok, unavailable]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          examples: [not_implemented]
+        message:
+          type: string
+        requestId:
+          type: string
+    ClassSummary:
+      type: object
+      required: [id, name, description, ownerId, archived, memberCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        ownerId:
+          type: string
+          format: uuid
+        archived:
+          type: boolean
+        memberCount:
+          type: integer
+          minimum: 0
+    ClassInput:
+      type: object
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: string, maxLength: 1000 }
+        archived: { type: boolean }
+        studentIds:
+          type: array
+          maxItems: 55
+          items: { type: string, format: uuid }
+    ClassMember:
+      type: object
+      required: [id, username, email]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        email: { type: string, format: email }
+    CreateUserInput:
+      type: object
+      additionalProperties: false
+      required: [username, email, password]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 32 }
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 10 }
+        role: { $ref: "#/components/schemas/Role" }
+    ChallengeSummary:
+      type: object
+      required: [id, title, category, type, difficulty, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: 题包稳定题号，如 010
+        title:
+          type: string
+        category:
+          type: string
+          examples: [Web]
+        type:
+          type: string
+          enum: [url, dynamic_container]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+        version:
+          type: integer
+          minimum: 1
+          description: 当前版本号
+        owned: { type: boolean }
+        visibility: { type: string, enum: [public], description: 已部署题目对学生题库公开；owned 仅标识当前教师可管理 }
+        currentRevisionId:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+    DockerChallengeInput:
+      type: object
+      additionalProperties: false
+      required: [title, description, category, difficulty, image, port, teachingGuide]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: string, minLength: 1, maxLength: 20000 }
+        category: { type: string, maxLength: 32 }
+        difficulty: { type: string, enum: [easy, medium, hard] }
+        image: { type: string, pattern: "@sha256:[a-f0-9]{64}$", maxLength: 255, description: 镜像仓库地址，必须固定到摘要；容器读取平台注入的 LURE_FLAG }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        allowedMethods:
+          type: array
+          uniqueItems: true
+          minItems: 2
+          items: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }
+          description: 隔离运行环境允许经平台代理的 HTTP 方法；省略时默认为 GET、HEAD
+        teachingGuide: { $ref: "#/components/schemas/DockerTeachingGuideInput" }
+    DockerGuideStep:
+      type: object
+      additionalProperties: false
+      required: [action, evidence]
+      properties:
+        action: { type: string, minLength: 8, maxLength: 300, description: 教师确认过的操作或观察方向，不写具体答案 }
+        evidence: { type: string, minLength: 6, maxLength: 220, description: 学生完成此步后应看到的可验证现象 }
+    DockerTeachingGuideInput:
+      type: object
+      additionalProperties: false
+      required: [principles, learningObjectives, environment, keyObservations, steps, commonPitfalls, hintStrategy]
+      properties:
+        principles: { type: string, minLength: 8, maxLength: 600 }
+        learningObjectives: { type: string, minLength: 8, maxLength: 600 }
+        environment: { type: string, minLength: 8, maxLength: 1000 }
+        keyObservations: { type: string, minLength: 8, maxLength: 1000 }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { $ref: "#/components/schemas/DockerGuideStep" }
+        commonPitfalls: { type: string, minLength: 8, maxLength: 1000 }
+        hintStrategy: { type: string, minLength: 8, maxLength: 600 }
+    DockerChallenge:
+      type: object
+      required: [id, revisionId, title, description, category, difficulty, image, port, allowedMethods, version, status, updatedAt, published, teachingGuide]
+      properties:
+        id: { type: string, format: uuid }
+        revisionId: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        category: { type: string }
+        difficulty: { type: string, enum: [easy, medium, hard] }
+        image: { type: string }
+        port: { type: integer }
+        allowedMethods:
+          type: array
+          items: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [draft, testing, published, archived] }
+        updatedAt: { type: string, format: date-time }
+        published: { type: boolean }
+        teachingGuide: { $ref: "#/components/schemas/DockerTeachingGuideInput" }
+    ChallengeRevisionView:
+      type: object
+      required: [id, challengeId, version, title, description, category, type, difficulty, hasFlag]
+      properties:
+        id: { type: string, format: uuid }
+        challengeId: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        title: { type: string }
+        description: { type: string }
+        category: { type: string }
+        type:
+          type: string
+          enum: [url, dynamic_container]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+        hasFlag:
+          type: boolean
+          description: 是否已设置 Flag（不回读内容）
+        accessUrl: { type: string, format: uri }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ChallengeDetail:
+      type: object
+      required: [id, revisions]
+      properties:
+        id: { type: string, format: uuid }
+        currentRevisionId: { type: string, format: uuid }
+        trainingChallengeId:
+          type: string
+          format: uuid
+          description: 恰好存在一个关联题单时返回；题库自由练习不依赖该字段
+        revisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChallengeRevisionView"
+    TrainingChallengeItem:
+      type: object
+      required: [id, trainingId, challengeRevisionId, position, title, category, type, difficulty]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: trainingChallengeId
+        code: { type: string, description: 题包稳定题号，如 010 }
+        trainingId: { type: string, format: uuid }
+        challengeRevisionId: { type: string, format: uuid }
+        position: { type: integer, minimum: 1 }
+        title: { type: string }
+        description:
+          type: string
+          description: 学生视图在训练进行中返回；教师视图始终返回
+        category: { type: string }
+        type:
+          type: string
+          enum: [url, dynamic_container]
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+        accessUrl: { type: string, format: uri }
+        myProgress:
+          type: object
+          description: 仅学生视图
+          required: [status]
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: 学生进度 ID，完成后用于发起 AI 复盘；首次接触前为空
+            status: { type: string, enum: [pending, solved] }
+            solvedAt: { type: string, format: date-time }
+        stats:
+          type: object
+          description: 仅教师视图
+          required: [solvedCount, attemptedCount]
+          properties:
+            solvedCount: { type: integer, minimum: 0 }
+            attemptedCount: { type: integer, minimum: 0 }
+    TrainingSummary:
+      type: object
+      required: [id, classId, className, title, description, status, challengeCount, completedChallenges]
+      properties:
+        id:
+          type: string
+          format: uuid
+        classId:
+          type: string
+          format: uuid
+        className: { type: string }
+        title:
+          type: string
+        description: { type: string }
+        status:
+          type: string
+          enum: [draft, upcoming, active, closed, archived]
+        openAt:
+          type: string
+          format: date-time
+        deadline:
+          type: string
+          format: date-time
+        challengeCount: { type: integer, minimum: 0 }
+        completedChallenges: { type: integer, minimum: 0 }
+    TrainingInput:
+      type: object
+      additionalProperties: false
+      required: [title, description, status]
+      properties:
+        title: { type: string, minLength: 2, maxLength: 160 }
+        description: { type: string, maxLength: 2000 }
+        openAt: { type: string, format: date-time, nullable: true }
+        deadline: { type: string, format: date-time, nullable: true }
+        status: { type: string, enum: [draft, published, archived] }
+    BackupRecord:
+      type: object
+      required: [id, status, sizeBytes, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [running, completed, failed] }
+        fileName: { type: string }
+        sizeBytes: { type: integer, format: int64, minimum: 0 }
+        failureReason: { type: string }
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+    CreateSubmissionRequest:
+      type: object
+      additionalProperties: false
+      required: [flag]
+      oneOf:
+        - required: [trainingChallengeId]
+        - required: [challengeRevisionId]
+        - required: [instanceId]
+      properties:
+        trainingChallengeId:
+          type: string
+          format: uuid
+        challengeRevisionId:
+          type: string
+          format: uuid
+          description: 链接类题库自由练习的当前版本；自由练习不计入课程进度
+        instanceId:
+          type: string
+          format: uuid
+          description: 动态题库自由练习的本人运行实例；自由练习不计入课程进度
+        flag:
+          type: string
+          maxLength: 255
+          pattern: '^[A-Za-z][A-Za-z0-9_-]{0,31}\{[^\s{}]{1,220}\}$'
+          description: 大小写敏感的 PREFIX{value} 格式；内容不能包含空白或嵌套花括号。
+          writeOnly: true
+    SubmissionResult:
+      type: object
+      required: [id, result, challengeSolved, profileUpdateQueued, submittedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        result:
+          type: string
+          enum: [correct, wrong, duplicate, rate_limited]
+        challengeSolved:
+          type: boolean
+          description: 本次正确提交是否完成整道题
+        profileUpdateQueued:
+          type: boolean
+          description: 本次是否产生了可供低频画像演示使用的新通关证据；不承诺一定触发模型调用
+        submittedAt:
+          type: string
+          format: date-time
+    AIReport:
+      type: object
+      required: [id, kind, subjectId, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [training_review, class_analysis, student_learning_plan]
+        subjectId:
+          type: string
+          format: uuid
+          description: training_review 时为 progressId，class_analysis 时为 trainingId，student_learning_plan 时为 studentId
+        status:
+          type: string
+          enum: [pending, running, completed, failed]
+        content:
+          type: string
+          description: Markdown 报告正文，仅 completed 时非空
+        modelVersion:
+          type: string
+        promptVersion:
+          type: string
+        failureReason:
+          type: string
+          description: 仅 failed 时返回的失败原因分类
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ChatMessage:
+      type: object
+      required: [id, role, content, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            type: object
+            required: [name, chapter]
+            properties:
+              name: { type: string }
+              chapter: { type: string }
+              locator: { type: string, description: 原文文件与字符范围定位 }
+              excerpt: { type: string, description: 本轮实际提供给模型的原文摘录，旧消息可能没有此字段 }
+    ArenaInstance:
+      type: object
+      required: [id, challengeRevisionId, provider, status]
+      properties:
+        id: { type: string, format: uuid }
+        progressId: { type: string, format: uuid }
+        challengeRevisionId: { type: string, format: uuid }
+        provider: { type: string, enum: [memory, kubernetes] }
+        status:
+          type: string
+          enum: [pending, running, deleting, cleanup_failed, failed, expired, destroyed]
+        entryUrl: { type: string, format: uri }
+        startedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        failureReason: { type: string }
+        failureCode:
+          type: string
+          enum: [instance_start_failed, instance_cleanup_failed, instance_reservation_timeout]
+    ArenaRuntimeSummary:
+      type: object
+      required: [running, overdue, cleanupFailed]
+      properties:
+        running:
+          type: integer
+          minimum: 0
+          description: 当前教师自有题目正在运行的容器数量
+        overdue:
+          type: integer
+          minimum: 0
+          description: 已超过数据库到期时间但仍处于运行状态的容器数量
+        cleanupFailed:
+          type: integer
+          minimum: 0
+          description: 清理失败、等待系统重试的容器数量
+    QuestionArtifact:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [status, title, fileName, language, summary, content, deployment]
+          properties:
+            status: { type: string, enum: [generated] }
+            title: { type: string, minLength: 1 }
+            fileName: { type: string, pattern: "(?i)\\.(html?|json)$" }
+            language: { type: string, enum: [html, json] }
+            summary: { type: string, minLength: 1 }
+            content:
+              type: string
+              minLength: 1
+              description: 不在结果页展示；用于下载和自动部署的完整 HTML 或纯数据场景 JSON
+            sources:
+              type: array
+              items:
+                $ref: "#/components/schemas/QuestionSource"
+            deployment:
+              $ref: "#/components/schemas/QuestionDeploymentPlan"
+        - type: object
+          additionalProperties: false
+          required: [status, message]
+          properties:
+            status: { type: string, enum: [unsupported] }
+            message:
+              type: string
+              description: 固定的能力边界提示
+    QuestionSource:
+      type: object
+      additionalProperties: false
+      required: [name, origin]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255 }
+        origin:
+          type: string
+          enum: [attachment, knowledge_base]
+    QuestionDeploymentPlan:
+      type: object
+      additionalProperties: false
+      required: [difficulty, accessMode, durationPreset, displayDurationMinutes, runtimeDurationMinutes, resourceTier, cpuDeciCores, memoryMb, runtimeTemplate, imageStatus, deployable]
+      properties:
+        difficulty: { type: string, enum: [easy, medium, hard] }
+        accessMode: { type: string, enum: [shared, private] }
+        durationPreset: { type: string, enum: [thirty_nine_minutes, fifty_nine_minutes, eighty_nine_minutes] }
+        displayDurationMinutes: { type: integer, enum: [39, 59, 89] }
+        runtimeDurationMinutes: { type: integer, enum: [39, 59, 89] }
+        resourceTier: { type: string, enum: [small, standard, large] }
+        cpuDeciCores: { type: integer, enum: [1, 2, 3] }
+        memoryMb: { type: integer, enum: [128, 256, 512] }
+        runtimeTemplate: { type: string, enum: [static_html_nginx, basic_web_python] }
+        imageStatus: { type: string, enum: [pending, ready] }
+        deployable: { type: boolean }
+    QuestionDeploymentResult:
+      type: object
+      additionalProperties: false
+      required: [id, challengeId, revisionId, deployedAt, deployment]
+      properties:
+        id: { type: string, format: uuid }
+        challengeId: { type: string, format: uuid }
+        revisionId: { type: string, format: uuid }
+        deployedAt: { type: string, format: date-time }
+        deployment: { $ref: "#/components/schemas/QuestionDeploymentPlan" }
+    KnowledgeSource:
+      type: object
+      additionalProperties: false
+      required: [id, name, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+    ChatConversation:
+      type: object
+      required: [id, title, channel, messages]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          description: 由首条用户消息自动截取生成
+        channel: { type: string, enum: [web, desktop] }
+        mode: { type: string, enum: [guide, screenshot] }
+        trainingChallengeId: { type: string, format: uuid }
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+    ChatConversationSummary:
+      type: object
+      required: [id, kind, title, channel, updatedAt]
+      properties:
+        id:
+          type: string
+          description: 通用会话 UUID
+        kind:
+          type: string
+          enum: [general]
+        title:
+          type: string
+        channel: { type: string, enum: [web, desktop] }
+        mode: { type: string, enum: [guide, screenshot] }
+        updatedAt:
+          type: string
+          format: date-time
